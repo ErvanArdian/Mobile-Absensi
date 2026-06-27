@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'report_generator.dart';
 
 class ReportScreen extends StatefulWidget {
   const ReportScreen({super.key});
@@ -10,49 +11,170 @@ class ReportScreen extends StatefulWidget {
 
 class _ReportScreenState extends State<ReportScreen> {
   DateTime _selectedDate = DateTime.now();
+  bool _isGenerating = false;
+  bool _isLoadingPreview = false;
+  MonthlyAttendanceReport? _previewReport;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadPreviewData();
+  }
+
+  Future<void> _loadPreviewData() async {
+    print('🔍 Loading preview data for: ${DateFormat('MMMM yyyy', 'id_ID').format(_selectedDate)}');
+    setState(() => _isLoadingPreview = true);
+    try {
+      final report = await generateMonthlyReport(_selectedDate);
+      print('✅ Preview data loaded: ${report.employeeData.length} employees');
+      print('   Total Present: ${report.statistics.totalPresent}');
+      print('   Total Working Days: ${report.statistics.totalWorkingDays}');
+      setState(() {
+        _previewReport = report;
+        _isLoadingPreview = false;
+      });
+    } catch (e, stackTrace) {
+      print('❌ Error loading preview: $e');
+      print('Stack trace: $stackTrace');
+      setState(() => _isLoadingPreview = false);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Error loading preview: $e'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    }
+  }
 
   Future<void> _selectMonth() async {
     final picked = await showDatePicker(
       context: context,
       initialDate: _selectedDate,
       firstDate: DateTime(2020),
-      lastDate: DateTime.now(),
+      lastDate: DateTime.now().add(const Duration(days: 365)), // Allow future dates
       locale: const Locale('id', 'ID'),
       initialDatePickerMode: DatePickerMode.year,
+      helpText: 'Pilih Bulan',
+      cancelText: 'Batal',
+      confirmText: 'OK',
     );
 
     if (picked != null) {
+      // Update selected date even if it's the same to force refresh
       setState(() {
-        _selectedDate = picked;
+        _selectedDate = DateTime(picked.year, picked.month, 1); // Set to first day of month
       });
+      
+      // Show loading message
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Memuat data ${DateFormat('MMMM yyyy', 'id_ID').format(_selectedDate)}...'),
+          duration: const Duration(seconds: 1),
+          backgroundColor: const Color(0xFFE87A1E),
+        ),
+      );
+      
+      // Reload preview with new date
+      await _loadPreviewData();
     }
   }
 
-  void _showExportDialog(String format) {
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text('Export $format'),
-        content: Text(
-          'Fitur export ke $format belum tersedia.\n\nSistem laporan masih dalam tahap pengembangan.',
+  Future<void> _generateAndExportPDF() async {
+    if (_isGenerating) return;
+    
+    setState(() => _isGenerating = true);
+
+    try {
+      // Show loading message with selected month
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Generating PDF untuk ${DateFormat('MMMM yyyy', 'id_ID').format(_selectedDate)}...'),
+          duration: const Duration(seconds: 2),
+          backgroundColor: const Color(0xFFE87A1E),
         ),
-        actions: [
-          FilledButton(
-            onPressed: () => Navigator.pop(context),
-            style: FilledButton.styleFrom(
-              backgroundColor: const Color(0xFFE87A1E),
-            ),
-            child: const Text('OK'),
+      );
+
+      // Generate report data for selected month
+      final report = await generateMonthlyReport(_selectedDate);
+
+      // Export to PDF
+      await exportToPDF(report);
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Laporan PDF ${DateFormat('MMMM yyyy', 'id_ID').format(_selectedDate)} berhasil di-generate!'),
+            backgroundColor: Colors.green,
+            duration: const Duration(seconds: 3),
           ),
-        ],
-      ),
-    );
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Gagal generate PDF: $e'),
+            backgroundColor: Colors.red,
+            duration: const Duration(seconds: 3),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isGenerating = false);
+    }
+  }
+
+  Future<void> _generateAndExportExcel() async {
+    if (_isGenerating) return;
+    
+    setState(() => _isGenerating = true);
+
+    try {
+      // Show loading message with selected month
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Generating Excel untuk ${DateFormat('MMMM yyyy', 'id_ID').format(_selectedDate)}...'),
+          duration: const Duration(seconds: 2),
+          backgroundColor: const Color(0xFFE87A1E),
+        ),
+      );
+
+      // Generate report data for selected month
+      final report = await generateMonthlyReport(_selectedDate);
+
+      // Export to Excel
+      await exportToExcel(report);
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Laporan Excel ${DateFormat('MMMM yyyy', 'id_ID').format(_selectedDate)} berhasil di-download!'),
+            backgroundColor: Colors.green,
+            duration: const Duration(seconds: 3),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Gagal generate Excel: $e'),
+            backgroundColor: Colors.red,
+            duration: const Duration(seconds: 3),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isGenerating = false);
+    }
   }
 
   void _generateReport() {
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
-        content: Text('Fitur generate laporan belum tersedia'),
+        content: Text('Pilih format export: PDF atau Excel di bawah'),
         backgroundColor: Color(0xFFE87A1E),
       ),
     );
@@ -152,135 +274,7 @@ class _ReportScreenState extends State<ReportScreen> {
           ),
           const SizedBox(height: 24),
 
-          // Generate Report Button
-          FilledButton.icon(
-            onPressed: _generateReport,
-            icon: const Icon(Icons.assessment),
-            label: const Text('Generate Laporan'),
-            style: FilledButton.styleFrom(
-              backgroundColor: const Color(0xFFE87A1E),
-              padding: const EdgeInsets.symmetric(vertical: 16),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-            ),
-          ),
-          const SizedBox(height: 24),
-
-          // Sample Report Preview
-          const Text(
-            'Preview Laporan Bulanan',
-            style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w700,
-              color: Colors.black87,
-            ),
-          ),
-          const SizedBox(height: 12),
-          Container(
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(12),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.05),
-                  blurRadius: 8,
-                  offset: const Offset(0, 2),
-                ),
-              ],
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // Report Header
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFE87A1E).withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: const Icon(
-                        Icons.description,
-                        color: Color(0xFFE87A1E),
-                        size: 32,
-                      ),
-                    ),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            'Laporan Kehadiran Bulanan',
-                            style: TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.w700,
-                              color: Colors.black87,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            DateFormat('MMMM yyyy', 'id_ID').format(_selectedDate),
-                            style: TextStyle(
-                              fontSize: 13,
-                              color: Colors.grey.shade600,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 20),
-                const Divider(),
-                const SizedBox(height: 20),
-
-                // Sample Statistics
-                _buildStatRow('Total Karyawan', '25', Icons.people, Colors.blue),
-                const SizedBox(height: 12),
-                _buildStatRow('Hadir', '20', Icons.check_circle, Colors.green),
-                const SizedBox(height: 12),
-                _buildStatRow('Tidak Hadir', '2', Icons.cancel, Colors.red),
-                const SizedBox(height: 12),
-                _buildStatRow('Izin/Cuti', '3', Icons.event_busy, Colors.orange),
-                const SizedBox(height: 12),
-                _buildStatRow('Terlambat', '5', Icons.access_time, Colors.amber),
-                const SizedBox(height: 20),
-                const Divider(),
-                const SizedBox(height: 20),
-
-                // Note
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: Colors.blue.shade50,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(Icons.info_outline, color: Colors.blue.shade700, size: 20),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Text(
-                          'Ini adalah contoh tampilan laporan. Data aktual tidak muncul karena sistem laporan belum diimplementasikan.',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: Colors.blue.shade700,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 24),
-
-          // Export Options
+          // Export Options (moved here, below month selection)
           const Text(
             'Export Laporan',
             style: TextStyle(
@@ -297,7 +291,7 @@ class _ReportScreenState extends State<ReportScreen> {
                   'PDF',
                   Icons.picture_as_pdf,
                   Colors.red,
-                  () => _showExportDialog('PDF'),
+                  _generateAndExportPDF,
                 ),
               ),
               const SizedBox(width: 12),
@@ -306,11 +300,181 @@ class _ReportScreenState extends State<ReportScreen> {
                   'Excel',
                   Icons.table_chart,
                   Colors.green,
-                  () => _showExportDialog('Excel'),
+                  _generateAndExportExcel,
                 ),
               ),
             ],
           ),
+          const SizedBox(height: 24),
+
+          // Preview Report with Real Data
+          const Text(
+            'Preview Laporan Bulanan',
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w700,
+              color: Colors.black87,
+            ),
+          ),
+          const SizedBox(height: 12),
+          _isLoadingPreview
+              ? Container(
+                  padding: const EdgeInsets.all(40),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: const Center(
+                    child: CircularProgressIndicator(
+                      color: Color(0xFFE87A1E),
+                    ),
+                  ),
+                )
+              : _previewReport == null
+                  ? Container(
+                      padding: const EdgeInsets.all(20),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: const Center(
+                        child: Text('Tidak ada data untuk ditampilkan'),
+                      ),
+                    )
+                  : Container(
+                      padding: const EdgeInsets.all(20),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(12),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.05),
+                            blurRadius: 8,
+                            offset: const Offset(0, 2),
+                          ),
+                        ],
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          // Report Header
+                          Row(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.all(12),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFE87A1E).withValues(alpha: 0.1),
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: const Icon(
+                                  Icons.description,
+                                  color: Color(0xFFE87A1E),
+                                  size: 32,
+                                ),
+                              ),
+                              const SizedBox(width: 16),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Text(
+                                      'Laporan Kehadiran Bulanan',
+                                      style: TextStyle(
+                                        fontSize: 18,
+                                        fontWeight: FontWeight.w700,
+                                        color: Colors.black87,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      DateFormat('MMMM yyyy', 'id_ID').format(_selectedDate),
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        color: Colors.grey.shade600,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 20),
+                          const Divider(),
+                          const SizedBox(height: 20),
+
+                          // Real Statistics from Database
+                          _buildStatRow(
+                              'Total Karyawan',
+                              '${_previewReport!.statistics.totalEmployees}',
+                              Icons.people,
+                              Colors.blue),
+                          const SizedBox(height: 12),
+                          _buildStatRow(
+                              'Hari Kerja',
+                              '${_previewReport!.statistics.totalWorkingDays}',
+                              Icons.calendar_today,
+                              Colors.indigo),
+                          const SizedBox(height: 12),
+                          _buildStatRow(
+                              'Total Hadir',
+                              '${_previewReport!.statistics.totalPresent}',
+                              Icons.check_circle,
+                              Colors.green),
+                          const SizedBox(height: 12),
+                          _buildStatRow(
+                              'Tidak Hadir',
+                              '${_previewReport!.statistics.totalAbsent}',
+                              Icons.cancel,
+                              Colors.red),
+                          const SizedBox(height: 12),
+                          _buildStatRow(
+                              'Izin/Cuti',
+                              '${_previewReport!.statistics.totalLeave}',
+                              Icons.event_busy,
+                              Colors.orange),
+                          const SizedBox(height: 12),
+                          _buildStatRow(
+                              'Terlambat',
+                              '${_previewReport!.statistics.totalLate}',
+                              Icons.access_time,
+                              Colors.amber),
+                          const SizedBox(height: 12),
+                          _buildStatRow(
+                              'Persentase Kehadiran',
+                              '${_previewReport!.statistics.attendancePercentage.toStringAsFixed(1)}%',
+                              Icons.analytics,
+                              const Color(0xFFE87A1E)),
+                          const SizedBox(height: 20),
+                          const Divider(),
+                          const SizedBox(height: 20),
+
+                          // Employee count info
+                          Container(
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: Colors.blue.shade50,
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Row(
+                              children: [
+                                Icon(Icons.info_outline,
+                                    color: Colors.blue.shade700, size: 20),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Text(
+                                    'Data dari ${_previewReport!.employeeData.length} karyawan. Klik tombol Export PDF atau Excel untuk mengunduh laporan lengkap.',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: Colors.blue.shade700,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
         ],
       ),
     );
@@ -356,11 +520,11 @@ class _ReportScreenState extends State<ReportScreen> {
     VoidCallback onTap,
   ) {
     return InkWell(
-      onTap: onTap,
+      onTap: _isGenerating ? null : onTap,
       child: Container(
         padding: const EdgeInsets.symmetric(vertical: 16),
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: _isGenerating ? Colors.grey.shade300 : Colors.white,
           borderRadius: BorderRadius.circular(12),
           border: Border.all(color: color, width: 2),
           boxShadow: [
@@ -374,14 +538,24 @@ class _ReportScreenState extends State<ReportScreen> {
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(icon, color: color, size: 24),
+            if (_isGenerating)
+              SizedBox(
+                width: 20,
+                height: 20,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: color,
+                ),
+              )
+            else
+              Icon(icon, color: color, size: 24),
             const SizedBox(width: 8),
             Text(
               label,
               style: TextStyle(
                 fontSize: 14,
                 fontWeight: FontWeight.w700,
-                color: color,
+                color: _isGenerating ? Colors.grey.shade600 : color,
               ),
             ),
           ],

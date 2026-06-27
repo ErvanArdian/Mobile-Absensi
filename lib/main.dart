@@ -15,28 +15,14 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await initializeDateFormatting('id_ID');
 
-  print('🚀 DEBUG: Memulai inisialisasi Supabase...');
-  
-  try {
-    // Supabase Initialization dengan penanganan error yang lebih baik
-    await Supabase.initialize(
-      url: 'https://mlxscqpgjjayybdhxaup.supabase.co',
-      anonKey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im1seHNjcXBnampheXliZGh4YXVwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzkyODM3MDUsImV4cCI6MjA5NDg1OTcwNX0.cTG-K69RNMLY2kzeUedEk4RWJ0WRlvNqp1yhCuZyXlc',
-    );
-    print('✅ DEBUG: Supabase berhasil diinisialisasi!');
-    print('🔍 DEBUG: URL: https://mlxscqpgjjayybdhxaup.supabase.co');
-    
-    // Test koneksi
-    final testResponse = await Supabase.instance.client
-        .from('employees')
-        .select('count')
-        .limit(1);
-    print('✅ DEBUG: Test koneksi berhasil! Response: $testResponse');
-  } catch (e, stackTrace) {
-    print('❌ DEBUG: Error inisialisasi: $e');
-    print('❌ DEBUG: Stack trace: $stackTrace');
-    // Tetap jalankan aplikasi meskipun ada error
-  }
+  await Supabase.initialize(
+    url: 'https://mlxscqpgjjayybdhxaup.supabase.co',
+    anonKey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im1seHNjcXBnampheXliZGh4YXVwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzkyODM3MDUsImV4cCI6MjA5NDg1OTcwNX0.cTG-K69RNMLY2kzeUedEk4RWJ0WRlvNqp1yhCuZyXlc',
+    // Session persisten: tetap login saat app di-background
+    authOptions: const FlutterAuthClientOptions(
+      authFlowType: AuthFlowType.pkce,
+    ),
+  );
 
   runApp(const AbsensiApp());
 }
@@ -48,9 +34,65 @@ class AbsensiApp extends StatefulWidget {
   State<AbsensiApp> createState() => _AbsensiAppState();
 }
 
-class _AbsensiAppState extends State<AbsensiApp> {
+class _AbsensiAppState extends State<AbsensiApp> with WidgetsBindingObserver {
   String? _employeeName;
   String? _employeeRole;
+  bool _sessionChecked = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _restoreSession();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  /// Saat app kembali dari background, tidak perlu re-login.
+  /// Saat app benar-benar di-kill (detached) lalu dibuka ulang,
+  /// session di Supabase akan di-sign-out sehingga user harus login.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.detached) {
+      // App dihentikan sepenuhnya — paksa logout agar harus login ulang
+      Supabase.instance.client.auth.signOut();
+    }
+  }
+
+  /// Cek apakah ada session aktif saat app pertama kali dibuka.
+  /// Jika ada (dari background restore), langsung masuk tanpa login ulang.
+  Future<void> _restoreSession() async {
+    final session = Supabase.instance.client.auth.currentSession;
+    if (session != null) {
+      final user = Supabase.instance.client.auth.currentUser;
+      if (user != null) {
+        try {
+          final response = await Supabase.instance.client
+              .from('employees')
+              .select('name, role')
+              .eq('user_id', user.id)
+              .maybeSingle();
+          if (response != null && mounted) {
+            setState(() {
+              _employeeName = response['name'] as String;
+              _employeeRole = response['role'] as String? ?? 'staff';
+              _sessionChecked = true;
+            });
+            return;
+          }
+        } catch (_) {}
+      }
+    }
+    if (mounted) {
+      setState(() {
+        _sessionChecked = true;
+      });
+    }
+  }
 
   void _handleLoginSuccess(String employeeName, String role) {
     setState(() {
@@ -59,7 +101,8 @@ class _AbsensiAppState extends State<AbsensiApp> {
     });
   }
 
-  void _logout() {
+  void _logout() async {
+    await Supabase.instance.client.auth.signOut();
     setState(() {
       _employeeName = null;
       _employeeRole = null;
@@ -90,17 +133,21 @@ class _AbsensiAppState extends State<AbsensiApp> {
         ),
         scaffoldBackgroundColor: const Color(0xFFEBEBEB),
       ),
-      home: _employeeName == null
-          ? LoginScreen(onVerified: _handleLoginSuccess)
-          : _employeeRole == 'admin'
-              ? AdminDashboardScreen(
-                  employeeName: _employeeName!,
-                  onLogout: _logout,
-                )
-              : MainMenuScreen(
-                  employeeName: _employeeName!,
-                  onLogout: _logout,
-                ),
+      home: !_sessionChecked
+          ? const Scaffold(
+              body: Center(child: CircularProgressIndicator()),
+            )
+          : _employeeName == null
+              ? LoginScreen(onVerified: _handleLoginSuccess)
+              : _employeeRole == 'admin'
+                  ? AdminDashboardScreen(
+                      employeeName: _employeeName!,
+                      onLogout: _logout,
+                    )
+                  : MainMenuScreen(
+                      employeeName: _employeeName!,
+                      onLogout: _logout,
+                    ),
     );
   }
 }

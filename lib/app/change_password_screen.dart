@@ -14,61 +14,45 @@ class ChangePasswordScreen extends StatefulWidget {
 }
 
 class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
-  final _formKey = GlobalKey<FormState>();
-  final _currentPasswordController = TextEditingController();
-  final _newPasswordController = TextEditingController();
-  final _confirmPasswordController = TextEditingController();
-  
-  bool _isLoading = false;
-  bool _obscureCurrentPassword = true;
-  bool _obscureNewPassword = true;
-  bool _obscureConfirmPassword = true;
+  final _formKey                = GlobalKey<FormState>();
+  final _currentPasswordCtrl   = TextEditingController();
+  final _newPasswordCtrl       = TextEditingController();
+  final _confirmPasswordCtrl   = TextEditingController();
+
+  bool _isLoading              = false;
+  bool _obscureCurrent         = true;
+  bool _obscureNew             = true;
+  bool _obscureConfirm         = true;
 
   @override
   void dispose() {
-    _currentPasswordController.dispose();
-    _newPasswordController.dispose();
-    _confirmPasswordController.dispose();
+    _currentPasswordCtrl.dispose();
+    _newPasswordCtrl.dispose();
+    _confirmPasswordCtrl.dispose();
     super.dispose();
   }
 
   Future<void> _changePassword() async {
-    if (!_formKey.currentState!.validate()) {
-      return;
-    }
+    if (!_formKey.currentState!.validate()) return;
 
-    setState(() {
-      _isLoading = true;
-    });
+    setState(() => _isLoading = true);
 
     try {
-      // Verifikasi password lama
-      final response = await Supabase.instance.client
-          .from('employees')
-          .select()
-          .eq('name', widget.employeeName)
-          .eq('password', _currentPasswordController.text.trim())
-          .maybeSingle();
-
-      if (response == null) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Password lama salah'),
-              backgroundColor: Colors.red,
-            ),
-          );
-        }
-        return;
+      final user = Supabase.instance.client.auth.currentUser;
+      if (user == null || user.email == null) {
+        throw Exception('Sesi tidak ditemukan. Silakan login ulang.');
       }
 
-      // Update password baru
-      await Supabase.instance.client
-          .from('employees')
-          .update({
-            'password': _newPasswordController.text.trim(),
-          })
-          .eq('name', widget.employeeName);
+      // 1. Verifikasi password lama dengan re-login
+      await Supabase.instance.client.auth.signInWithPassword(
+        email: user.email!,
+        password: _currentPasswordCtrl.text.trim(),
+      );
+
+      // 2. Update ke password baru via Supabase Auth
+      await Supabase.instance.client.auth.updateUser(
+        UserAttributes(password: _newPasswordCtrl.text.trim()),
+      );
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -79,21 +63,27 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
         );
         Navigator.pop(context);
       }
+    } on AuthException catch (e) {
+      if (mounted) {
+        final msg = e.message.toLowerCase();
+        final display = (msg.contains('invalid') || msg.contains('credentials'))
+            ? 'Password lama salah.'
+            : e.message;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(display), backgroundColor: Colors.red),
+        );
+      }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Gagal mengubah password: ${e.toString()}'),
+            content: Text(e.toString()),
             backgroundColor: Colors.red,
           ),
         );
       }
     } finally {
-      if (mounted) {
-        setState(() {
-          _isLoading = false;
-        });
-      }
+      if (mounted) setState(() => _isLoading = false);
     }
   }
 
@@ -121,7 +111,7 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
       body: ListView(
         padding: const EdgeInsets.all(20),
         children: [
-          // Info Card
+          // Info
           Container(
             decoration: BoxDecoration(
               color: Colors.blue.shade50,
@@ -135,19 +125,18 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
                 const SizedBox(width: 12),
                 Expanded(
                   child: Text(
-                    'Password minimal 6 karakter. Gunakan kombinasi huruf dan angka untuk keamanan lebih baik.',
+                    'Masukkan password lama untuk verifikasi, '
+                    'lalu buat password baru minimal 6 karakter.',
                     style: TextStyle(
-                      color: Colors.blue.shade700,
-                      fontSize: 13,
-                    ),
+                        color: Colors.blue.shade700, fontSize: 13),
                   ),
                 ),
               ],
             ),
           ),
           const SizedBox(height: 20),
-          
-          // Form Card
+
+          // Form
           Container(
             decoration: BoxDecoration(
               color: Colors.white,
@@ -175,108 +164,103 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
                     ),
                   ),
                   const SizedBox(height: 20),
-                  
-                  // Password Lama
+
+                  // Password lama
                   TextFormField(
-                    controller: _currentPasswordController,
-                    obscureText: _obscureCurrentPassword,
+                    controller: _currentPasswordCtrl,
+                    obscureText: _obscureCurrent,
+                    textInputAction: TextInputAction.next,
                     decoration: InputDecoration(
                       labelText: 'Password Lama',
                       hintText: 'Masukkan password lama',
                       prefixIcon: const Icon(Icons.lock_outline),
                       suffixIcon: IconButton(
-                        icon: Icon(
-                          _obscureCurrentPassword
-                              ? Icons.visibility_off
-                              : Icons.visibility,
-                        ),
-                        onPressed: () {
-                          setState(() {
-                            _obscureCurrentPassword = !_obscureCurrentPassword;
-                          });
-                        },
+                        icon: Icon(_obscureCurrent
+                            ? Icons.visibility_off
+                            : Icons.visibility),
+                        onPressed: () => setState(
+                            () => _obscureCurrent = !_obscureCurrent),
                       ),
                       border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                      ),
+                          borderRadius: BorderRadius.circular(8)),
+                      focusedBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(8),
+                          borderSide: const BorderSide(
+                              color: Color(0xFFE87A1E), width: 1.5)),
                     ),
-                    validator: (value) {
-                      if (value == null || value.isEmpty) {
-                        return 'Password lama wajib diisi';
-                      }
-                      return null;
-                    },
+                    validator: (v) => (v == null || v.isEmpty)
+                        ? 'Password lama wajib diisi'
+                        : null,
                   ),
                   const SizedBox(height: 16),
-                  
-                  // Password Baru
+
+                  // Password baru
                   TextFormField(
-                    controller: _newPasswordController,
-                    obscureText: _obscureNewPassword,
+                    controller: _newPasswordCtrl,
+                    obscureText: _obscureNew,
+                    textInputAction: TextInputAction.next,
                     decoration: InputDecoration(
                       labelText: 'Password Baru',
-                      hintText: 'Masukkan password baru',
+                      hintText: 'Min. 6 karakter',
                       prefixIcon: const Icon(Icons.lock),
                       suffixIcon: IconButton(
-                        icon: Icon(
-                          _obscureNewPassword
-                              ? Icons.visibility_off
-                              : Icons.visibility,
-                        ),
-                        onPressed: () {
-                          setState(() {
-                            _obscureNewPassword = !_obscureNewPassword;
-                          });
-                        },
+                        icon: Icon(_obscureNew
+                            ? Icons.visibility_off
+                            : Icons.visibility),
+                        onPressed: () =>
+                            setState(() => _obscureNew = !_obscureNew),
                       ),
                       border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                      ),
+                          borderRadius: BorderRadius.circular(8)),
+                      focusedBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(8),
+                          borderSide: const BorderSide(
+                              color: Color(0xFFE87A1E), width: 1.5)),
                     ),
-                    validator: (value) {
-                      if (value == null || value.isEmpty) {
+                    validator: (v) {
+                      if (v == null || v.isEmpty) {
                         return 'Password baru wajib diisi';
                       }
-                      if (value.length < 6) {
+                      if (v.length < 6) {
                         return 'Password minimal 6 karakter';
                       }
-                      if (value == _currentPasswordController.text) {
-                        return 'Password baru harus berbeda dengan password lama';
+                      if (v == _currentPasswordCtrl.text) {
+                        return 'Password baru harus berbeda dari password lama';
                       }
                       return null;
                     },
                   ),
                   const SizedBox(height: 16),
-                  
-                  // Konfirmasi Password
+
+                  // Konfirmasi password baru
                   TextFormField(
-                    controller: _confirmPasswordController,
-                    obscureText: _obscureConfirmPassword,
+                    controller: _confirmPasswordCtrl,
+                    obscureText: _obscureConfirm,
+                    textInputAction: TextInputAction.done,
+                    onFieldSubmitted: (_) => _changePassword(),
                     decoration: InputDecoration(
                       labelText: 'Konfirmasi Password Baru',
-                      hintText: 'Masukkan ulang password baru',
+                      hintText: 'Ulangi password baru',
                       prefixIcon: const Icon(Icons.lock_clock),
                       suffixIcon: IconButton(
-                        icon: Icon(
-                          _obscureConfirmPassword
-                              ? Icons.visibility_off
-                              : Icons.visibility,
-                        ),
-                        onPressed: () {
-                          setState(() {
-                            _obscureConfirmPassword = !_obscureConfirmPassword;
-                          });
-                        },
+                        icon: Icon(_obscureConfirm
+                            ? Icons.visibility_off
+                            : Icons.visibility),
+                        onPressed: () => setState(
+                            () => _obscureConfirm = !_obscureConfirm),
                       ),
                       border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                      ),
+                          borderRadius: BorderRadius.circular(8)),
+                      focusedBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(8),
+                          borderSide: const BorderSide(
+                              color: Color(0xFFE87A1E), width: 1.5)),
                     ),
-                    validator: (value) {
-                      if (value == null || value.isEmpty) {
+                    validator: (v) {
+                      if (v == null || v.isEmpty) {
                         return 'Konfirmasi password wajib diisi';
                       }
-                      if (value != _newPasswordController.text) {
+                      if (v != _newPasswordCtrl.text) {
                         return 'Password tidak cocok';
                       }
                       return null;
@@ -287,8 +271,8 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
             ),
           ),
           const SizedBox(height: 30),
-          
-          // Tombol Ubah Password
+
+          // Tombol
           SizedBox(
             width: double.infinity,
             height: 52,
@@ -299,9 +283,7 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
                       width: 20,
                       height: 20,
                       child: CircularProgressIndicator(
-                        color: Colors.white,
-                        strokeWidth: 2,
-                      ),
+                          color: Colors.white, strokeWidth: 2),
                     )
                   : const Icon(Icons.check_circle),
               label: Text(_isLoading ? 'Mengubah...' : 'Ubah Password'),
@@ -310,12 +292,9 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
                 foregroundColor: Colors.white,
                 elevation: 0,
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
+                    borderRadius: BorderRadius.circular(12)),
                 textStyle: const TextStyle(
-                  fontWeight: FontWeight.w700,
-                  fontSize: 16,
-                ),
+                    fontWeight: FontWeight.w700, fontSize: 16),
               ),
             ),
           ),

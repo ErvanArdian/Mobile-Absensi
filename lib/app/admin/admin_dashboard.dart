@@ -6,6 +6,7 @@ import '../models.dart';
 import 'attendance_monitoring_screen.dart';
 import 'leave_management_screen.dart';
 import 'report_screen.dart';
+import 'employee_management_screen.dart';
 
 class AdminDashboardScreen extends StatefulWidget {
   const AdminDashboardScreen({
@@ -369,6 +370,23 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                         context,
                         MaterialPageRoute(
                           builder: (context) => const ReportScreen(),
+                        ),
+                      );
+                    },
+                  ),
+                  const SizedBox(height: 12),
+
+                  _buildMenuCard(
+                    'Daftar Akun',
+                    'Buat dan kelola akun karyawan',
+                    Icons.manage_accounts,
+                    Colors.teal,
+                    () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (context) =>
+                              const EmployeeManagementScreen(),
                         ),
                       );
                     },
