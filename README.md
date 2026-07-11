@@ -31,10 +31,7 @@ Aplikasi mobile absensi berbasis Flutter/Dart dengan fitur lengkap untuk manajem
 - Legend keterangan status
 
 ### 5. **Pengaturan**
-- Upload foto profil (coming soon)
 - Informasi akun
-- Ubah password (coming soon)
-- Notifikasi (coming soon)
 - Logout dengan konfirmasi
 
 ### 6. **Dashboard**
@@ -149,7 +146,6 @@ dependencies:
 - Legend keterangan lengkap
 
 ### ✅ Halaman Pengaturan
-- Upload foto profil (UI ready, implementasi coming soon)
 - Menu pengaturan akun
 - Tombol logout dengan konfirmasi
 - Informasi aplikasi
@@ -171,16 +167,6 @@ Login credentials (default dari schema):
 - Username: `budi` / Password: `123456`
 
 ## Roadmap
-
-### Coming Soon:
-- [ ] Upload foto profil ke Supabase Storage
-- [ ] Validasi radius lokasi kantor
-- [ ] Foto selfie saat absensi
-- [ ] Notifikasi push
-- [ ] Export laporan PDF/Excel
-- [ ] Fitur admin approval
-- [ ] Offline mode
-- [ ] Dark mode
 
 ### Security Improvements Needed:
 - [ ] Password hashing (bcrypt/argon2)
