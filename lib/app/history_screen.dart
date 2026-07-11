@@ -46,7 +46,7 @@ class _AttendanceHistoryScreenState extends State<AttendanceHistoryScreen> {
         backgroundColor: const Color(0xFFEBEBEB),
         foregroundColor: const Color(0xFFE87A1E),
         title: const Text(
-          'Riwayat Absensi',
+          'Riwayat Absen',
           style: TextStyle(
             fontWeight: FontWeight.w800,
             color: Color(0xFFE87A1E),

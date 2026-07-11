@@ -6,7 +6,7 @@ import '../models.dart';
 import 'attendance_monitoring_screen.dart';
 import 'leave_management_screen.dart';
 import 'report_screen.dart';
-import 'employee_management_screen.dart';
+import 'employee_management_menu_screen.dart';
 
 class AdminDashboardScreen extends StatefulWidget {
   const AdminDashboardScreen({
@@ -63,10 +63,11 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       }
       final presentToday = uniqueCheckIns.length;
 
-      // Izin/cuti hari ini
+      // Izin/cuti hari ini (hanya yang approved)
       final leaveResponse = await Supabase.instance.client
           .from('leave_requests')
           .select()
+          .eq('status', 'approved') // Hanya yang disetujui
           .lte('start_date', tomorrow.toUtc().toIso8601String())
           .or('end_date.gte.${today.toUtc().toIso8601String()},end_date.is.null');
 
@@ -329,8 +330,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                   const SizedBox(height: 12),
 
                   _buildMenuCard(
-                    'Monitoring Absensi',
-                    'Lihat absensi semua karyawan hari ini',
+                    'Monitoring Absen',
+                    'Lihat absen semua karyawan hari ini',
                     Icons.assignment_turned_in,
                     Colors.green,
                     () {
@@ -377,16 +378,17 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                   const SizedBox(height: 12),
 
                   _buildMenuCard(
-                    'Daftar Akun',
-                    'Buat dan kelola akun karyawan',
-                    Icons.manage_accounts,
+                    'Kelola Karyawan',
+                    'Daftar akun dan manajemen lembur',
+                    Icons.people,
                     Colors.teal,
                     () {
                       Navigator.push(
                         context,
                         MaterialPageRoute(
-                          builder: (context) =>
-                              const EmployeeManagementScreen(),
+                          builder: (context) => EmployeeManagementMenuScreen(
+                            adminName: widget.employeeName,
+                          ),
                         ),
                       );
                     },

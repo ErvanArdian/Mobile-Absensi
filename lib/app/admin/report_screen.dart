@@ -100,14 +100,27 @@ class _ReportScreenState extends State<ReportScreen> {
       final report = await generateMonthlyReport(_selectedDate);
 
       // Export to PDF
-      await exportToPDF(report);
+      final filePath = await exportToPDF(report);
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Laporan PDF ${DateFormat('MMMM yyyy', 'id_ID').format(_selectedDate)} berhasil di-generate!'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('✅ Laporan PDF ${DateFormat('MMMM yyyy', 'id_ID').format(_selectedDate)} berhasil disimpan!'),
+                if (filePath != null) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    'Lokasi: $filePath',
+                    style: const TextStyle(fontSize: 11),
+                  ),
+                ],
+              ],
+            ),
             backgroundColor: Colors.green,
-            duration: const Duration(seconds: 3),
+            duration: const Duration(seconds: 5),
           ),
         );
       }
@@ -145,14 +158,27 @@ class _ReportScreenState extends State<ReportScreen> {
       final report = await generateMonthlyReport(_selectedDate);
 
       // Export to Excel
-      await exportToExcel(report);
+      final filePath = await exportToExcel(report);
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Laporan Excel ${DateFormat('MMMM yyyy', 'id_ID').format(_selectedDate)} berhasil di-download!'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('✅ Laporan Excel ${DateFormat('MMMM yyyy', 'id_ID').format(_selectedDate)} berhasil disimpan!'),
+                if (filePath != null) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    'Lokasi: $filePath',
+                    style: const TextStyle(fontSize: 11),
+                  ),
+                ],
+              ],
+            ),
             backgroundColor: Colors.green,
-            duration: const Duration(seconds: 3),
+            duration: const Duration(seconds: 5),
           ),
         );
       }

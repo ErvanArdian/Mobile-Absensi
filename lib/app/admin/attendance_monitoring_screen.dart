@@ -111,7 +111,7 @@ class _AttendanceMonitoringScreenState extends State<AttendanceMonitoringScreen>
           onPressed: () => Navigator.pop(context),
         ),
         title: const Text(
-          'Monitoring Absensi',
+          'Monitoring Absen',
           style: TextStyle(
             fontWeight: FontWeight.w800,
             color: Color(0xFFE87A1E),
@@ -214,7 +214,7 @@ class _AttendanceMonitoringScreenState extends State<AttendanceMonitoringScreen>
                             Text(
                               _searchController.text.isNotEmpty
                                   ? 'Tidak ada hasil'
-                                  : 'Tidak ada data absensi',
+                                  : 'Tidak ada data absen',
                               style: TextStyle(
                                 fontSize: 16,
                                 color: Colors.grey.shade600,
@@ -413,7 +413,7 @@ class _AttendanceMonitoringScreenState extends State<AttendanceMonitoringScreen>
                       ),
                       const SizedBox(width: 8),
                       Text(
-                        'Lihat Lokasi Absensi',
+                        'Lihat Lokasi Absen',
                         style: TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w600,

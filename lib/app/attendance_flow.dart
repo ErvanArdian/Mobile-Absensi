@@ -70,7 +70,7 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
           permission == LocationPermission.deniedForever) {
         setState(() {
           _errorMessage =
-              'Izin lokasi ditolak. Aplikasi memerlukan akses lokasi untuk absensi.';
+          'Izin lokasi ditolak. Aplikasi memerlukan akses lokasi untuk absen.';
           _isLoadingLocation = false;
         });
         return;
@@ -621,6 +621,27 @@ class _LeaveRequestScreenState extends State<LeaveRequestScreen> {
       }
     }
 
+    final DateTime now = DateTime.now();
+    final DateTime startDate =
+        _selectedType == LeaveType.sick ? now : _leaveStart!;
+    
+    // Untuk izin sakit: end_date = besok jam 00:00 (awal hari berikutnya)
+    // Misal: izin tanggal 9 Juli → end_date = 10 Juli 00:00
+    final DateTime? endDate;
+    if (_selectedType == LeaveType.sick) {
+      final tomorrow = now.add(const Duration(days: 1));
+      endDate = DateTime(tomorrow.year, tomorrow.month, tomorrow.day, 0, 0, 0);
+    } else {
+      endDate = _leaveEnd;
+    }
+
+    // Debug log untuk verifikasi
+    print('🔍 Leave Request Debug:');
+    print('   Type: ${_selectedType == LeaveType.sick ? "sick" : "vacation"}');
+    print('   Start Date: $startDate');
+    print('   End Date: $endDate');
+    print('   Is endDate null? ${endDate == null}');
+
     Navigator.of(context).pop(
       LeaveRequest(
         id: 0, // Temporary ID, will be assigned by database
@@ -628,10 +649,9 @@ class _LeaveRequestScreenState extends State<LeaveRequestScreen> {
         type: _selectedType,
         reason: _reasonController.text.trim(),
         submittedAt: DateTime.now(),
-        startDate:
-            _selectedType == LeaveType.sick ? DateTime.now() : _leaveStart!,
+        startDate: startDate,
         status: 'pending', // Default status for new request
-        endDate: _selectedType == LeaveType.sick ? null : _leaveEnd,
+        endDate: endDate,
       ),
     );
   }
@@ -641,8 +661,9 @@ class _LeaveRequestScreenState extends State<LeaveRequestScreen> {
     final isSick = _selectedType == LeaveType.sick;
 
     return Scaffold(
+      backgroundColor: const Color(0xFFF9F9FF),
       appBar: AppBar(
-        backgroundColor: const Color(0xFFEBEBEB),
+        backgroundColor: const Color(0xFFF9F9FF),
         elevation: 0,
         leading: IconButton(
           icon: const Icon(Icons.arrow_back, color: Color(0xFFE87A1E)),
@@ -651,8 +672,8 @@ class _LeaveRequestScreenState extends State<LeaveRequestScreen> {
         title: const Text(
           'Izin Sakit / Cuti',
           style: TextStyle(
-            color: Color(0xFFE87A1E),
-            fontWeight: FontWeight.w800,
+            color: Color(0xFF1A1A1A),
+            fontWeight: FontWeight.w700,
             fontSize: 20,
           ),
         ),
@@ -666,21 +687,107 @@ class _LeaveRequestScreenState extends State<LeaveRequestScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(20),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Jenis Pengajuan',
-                          style:
-                              Theme.of(context).textTheme.titleLarge?.copyWith(
-                                    fontWeight: FontWeight.w800,
-                                  ),
+                // Header Info Card
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(20),
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      colors: [Color(0xFFE87A1E), Color(0xFFFF9A3C)],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    ),
+                    borderRadius: BorderRadius.circular(16),
+                    boxShadow: [
+                      BoxShadow(
+                        color: const Color(0xFFE87A1E).withValues(alpha: 0.3),
+                        blurRadius: 12,
+                        offset: const Offset(0, 4),
+                      ),
+                    ],
+                  ),
+                  child: Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.2),
+                          borderRadius: BorderRadius.circular(12),
                         ),
-                        const SizedBox(height: 16),
-                        SegmentedButton<LeaveType>(
+                        child: Icon(
+                          isSick ? Icons.healing : Icons.beach_access,
+                          color: Colors.white,
+                          size: 32,
+                        ),
+                      ),
+                      const SizedBox(width: 16),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'Pengajuan',
+                              style: TextStyle(
+                                color: Colors.white70,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              isSick ? 'Izin Sakit' : 'Cuti',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 20,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 24),
+
+                // Jenis Pengajuan Card
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(20),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(16),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.03),
+                        blurRadius: 10,
+                        offset: const Offset(0, 2),
+                      ),
+                    ],
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Jenis Pengajuan',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFF1A1A1A),
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      SizedBox(
+                        width: double.infinity,
+                        child: SegmentedButton<LeaveType>(
+                          style: SegmentedButton.styleFrom(
+                            selectedBackgroundColor: const Color(0xFFE87A1E),
+                            selectedForegroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 12,
+                            ),
+                          ),
                           segments: const [
                             ButtonSegment<LeaveType>(
                               value: LeaveType.sick,
@@ -700,108 +807,348 @@ class _LeaveRequestScreenState extends State<LeaveRequestScreen> {
                             });
                           },
                         ),
-                        const SizedBox(height: 16),
-                        Text(
-                          isSick
-                              ? 'Izin sakit bisa diajukan saat itu juga untuk hari ini.'
-                              : 'Pengajuan cuti wajib menentukan tanggal mulai dan selesai.',
-                          style: TextStyle(color: Colors.blueGrey.shade700),
+                      ),
+                      const SizedBox(height: 16),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFE87A1E).withValues(alpha: 0.08),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: const Color(0xFFE87A1E).withValues(alpha: 0.2),
+                            width: 1,
+                          ),
                         ),
-                      ],
-                    ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.info_outline,
+                              size: 18,
+                              color: const Color(0xFFE87A1E),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                isSick
+                                    ? 'Izin sakit bisa diajukan saat itu juga untuk hari ini.'
+                                    : 'Pengajuan cuti wajib menentukan tanggal mulai dan selesai.',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  color: Colors.grey.shade700,
+                                  height: 1.4,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
                 ),
                 const SizedBox(height: 16),
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(20),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          isSick ? 'Izin Sakit Hari Ini' : 'Detail Cuti',
-                          style:
-                              Theme.of(context).textTheme.titleLarge?.copyWith(
-                                    fontWeight: FontWeight.w800,
-                                  ),
+
+                // Detail Card
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(20),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(16),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.03),
+                        blurRadius: 10,
+                        offset: const Offset(0, 2),
+                      ),
+                    ],
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        isSick ? 'Izin Sakit Hari Ini' : 'Detail Cuti',
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFF1A1A1A),
                         ),
-                        const SizedBox(height: 16),
-                        if (isSick)
-                          Container(
-                            width: double.infinity,
-                            padding: const EdgeInsets.all(16),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFF4A261).withValues(alpha: 0.12),
-                              borderRadius: BorderRadius.circular(18),
+                      ),
+                      const SizedBox(height: 16),
+                      if (isSick)
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(16),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF34C759).withValues(alpha: 0.1),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: const Color(0xFF34C759).withValues(alpha: 0.3),
+                              width: 1,
                             ),
-                            child: Text(
-                              'Tanggal izin sakit: ${DateFormat('EEEE, dd MMMM yyyy', 'id_ID').format(DateTime.now())}',
-                              style:
-                                  const TextStyle(fontWeight: FontWeight.w600),
-                            ),
-                          )
-                        else
-                          Column(
+                          ),
+                          child: Row(
                             children: [
-                              SizedBox(
-                                width: double.infinity,
-                                child: OutlinedButton.icon(
-                                  onPressed: () => _pickDate(isStart: true),
-                                  icon: const Icon(Icons.date_range_outlined),
-                                  label: Text(
-                                    _leaveStart == null
-                                        ? 'Pilih tanggal mulai cuti'
-                                        : 'Mulai: ${DateFormat('dd MMM yyyy', 'id_ID').format(_leaveStart!)}',
-                                  ),
+                              Container(
+                                padding: const EdgeInsets.all(8),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFF34C759),
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: const Icon(
+                                  Icons.calendar_today,
+                                  color: Colors.white,
+                                  size: 18,
                                 ),
                               ),
-                              const SizedBox(height: 12),
-                              SizedBox(
-                                width: double.infinity,
-                                child: OutlinedButton.icon(
-                                  onPressed: () => _pickDate(isStart: false),
-                                  icon: const Icon(
-                                      Icons.event_available_outlined),
-                                  label: Text(
-                                    _leaveEnd == null
-                                        ? 'Pilih tanggal selesai cuti'
-                                        : 'Selesai: ${DateFormat('dd MMM yyyy', 'id_ID').format(_leaveEnd!)}',
-                                  ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'Tanggal Izin',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: Colors.grey.shade600,
+                                        fontWeight: FontWeight.w500,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      DateFormat('EEEE, dd MMMM yyyy', 'id_ID')
+                                          .format(DateTime.now()),
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w600,
+                                        fontSize: 14,
+                                        color: Color(0xFF1A1A1A),
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
                             ],
                           ),
-                        const SizedBox(height: 16),
-                        TextFormField(
-                          controller: _reasonController,
-                          maxLines: 4,
-                          decoration: InputDecoration(
-                            labelText: isSick
-                                ? 'Keluhan / alasan sakit'
-                                : 'Alasan cuti',
-                            alignLabelWithHint: true,
-                          ),
-                          validator: (value) {
-                            if (value == null || value.trim().isEmpty) {
-                              return 'Alasan wajib diisi';
-                            }
-                            return null;
-                          },
+                        )
+                      else
+                        Column(
+                          children: [
+                            // Tanggal Mulai
+                            InkWell(
+                              onTap: () => _pickDate(isStart: true),
+                              borderRadius: BorderRadius.circular(12),
+                              child: Container(
+                                width: double.infinity,
+                                padding: const EdgeInsets.all(16),
+                                decoration: BoxDecoration(
+                                  color: _leaveStart != null
+                                      ? const Color(0xFFE87A1E).withValues(alpha: 0.08)
+                                      : Colors.grey.shade100,
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(
+                                    color: _leaveStart != null
+                                        ? const Color(0xFFE87A1E).withValues(alpha: 0.3)
+                                        : Colors.grey.shade300,
+                                    width: 1,
+                                  ),
+                                ),
+                                child: Row(
+                                  children: [
+                                    Container(
+                                      padding: const EdgeInsets.all(8),
+                                      decoration: BoxDecoration(
+                                        color: _leaveStart != null
+                                            ? const Color(0xFFE87A1E)
+                                            : Colors.grey.shade400,
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
+                                      child: const Icon(
+                                        Icons.date_range,
+                                        color: Colors.white,
+                                        size: 18,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            'Tanggal Mulai',
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              color: Colors.grey.shade600,
+                                              fontWeight: FontWeight.w500,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            _leaveStart == null
+                                                ? 'Pilih tanggal mulai cuti'
+                                                : DateFormat('EEEE, dd MMM yyyy', 'id_ID')
+                                                    .format(_leaveStart!),
+                                            style: TextStyle(
+                                              fontWeight: FontWeight.w600,
+                                              fontSize: 14,
+                                              color: _leaveStart != null
+                                                  ? const Color(0xFF1A1A1A)
+                                                  : Colors.grey.shade600,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    Icon(
+                                      Icons.chevron_right,
+                                      color: Colors.grey.shade400,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            // Tanggal Selesai
+                            InkWell(
+                              onTap: () => _pickDate(isStart: false),
+                              borderRadius: BorderRadius.circular(12),
+                              child: Container(
+                                width: double.infinity,
+                                padding: const EdgeInsets.all(16),
+                                decoration: BoxDecoration(
+                                  color: _leaveEnd != null
+                                      ? const Color(0xFFE87A1E).withValues(alpha: 0.08)
+                                      : Colors.grey.shade100,
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(
+                                    color: _leaveEnd != null
+                                        ? const Color(0xFFE87A1E).withValues(alpha: 0.3)
+                                        : Colors.grey.shade300,
+                                    width: 1,
+                                  ),
+                                ),
+                                child: Row(
+                                  children: [
+                                    Container(
+                                      padding: const EdgeInsets.all(8),
+                                      decoration: BoxDecoration(
+                                        color: _leaveEnd != null
+                                            ? const Color(0xFFE87A1E)
+                                            : Colors.grey.shade400,
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
+                                      child: const Icon(
+                                        Icons.event_available,
+                                        color: Colors.white,
+                                        size: 18,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            'Tanggal Selesai',
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              color: Colors.grey.shade600,
+                                              fontWeight: FontWeight.w500,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            _leaveEnd == null
+                                                ? 'Pilih tanggal selesai cuti'
+                                                : DateFormat('EEEE, dd MMM yyyy', 'id_ID')
+                                                    .format(_leaveEnd!),
+                                            style: TextStyle(
+                                              fontWeight: FontWeight.w600,
+                                              fontSize: 14,
+                                              color: _leaveEnd != null
+                                                  ? const Color(0xFF1A1A1A)
+                                                  : Colors.grey.shade600,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    Icon(
+                                      Icons.chevron_right,
+                                      color: Colors.grey.shade400,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
-                      ],
-                    ),
+                      const SizedBox(height: 16),
+                      TextFormField(
+                        controller: _reasonController,
+                        maxLines: 4,
+                        decoration: InputDecoration(
+                          labelText: isSick
+                              ? 'Keluhan / alasan sakit *'
+                              : 'Alasan cuti *',
+                          alignLabelWithHint: true,
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            borderSide: BorderSide(color: Colors.grey.shade300),
+                          ),
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            borderSide: BorderSide(color: Colors.grey.shade300),
+                          ),
+                          focusedBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            borderSide: const BorderSide(
+                              color: Color(0xFFE87A1E),
+                              width: 2,
+                            ),
+                          ),
+                          filled: true,
+                          fillColor: Colors.grey.shade50,
+                        ),
+                        validator: (value) {
+                          if (value == null || value.trim().isEmpty) {
+                            return 'Alasan wajib diisi';
+                          }
+                          return null;
+                        },
+                      ),
+                    ],
                   ),
                 ),
-                const SizedBox(height: 20),
+                const SizedBox(height: 24),
+
+                // Submit Button
                 SizedBox(
                   width: double.infinity,
-                  child: FilledButton.icon(
+                  child: ElevatedButton(
                     onPressed: _submit,
-                    icon: const Icon(Icons.send_outlined),
-                    label: Text(isSick ? 'Kirim Izin Sakit' : 'Ajukan Cuti'),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: const Color(0xFFF4A261),
-                      padding: const EdgeInsets.symmetric(vertical: 18),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFFE87A1E),
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 16),
+                      elevation: 2,
+                      shadowColor: const Color(0xFFE87A1E).withValues(alpha: 0.3),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        const Icon(Icons.send, size: 20),
+                        const SizedBox(width: 8),
+                        Text(
+                          isSick ? 'Kirim Izin Sakit' : 'Ajukan Cuti',
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ),

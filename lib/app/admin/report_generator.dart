@@ -55,8 +55,12 @@ class EmployeeAttendanceData {
   final int onTime;
   final int late;
   final int absent;
-  final int leave;
-  final double attendancePercentage;
+  final int leave; // Cuti/vacation
+  final int sick; // Sakit/sick
+  final double totalRegularHours; // Total jam kerja reguler
+  final double totalOvertimeHours; // Total jam lembur
+  final double totalHours; // Total kombinasi (reguler + lembur)
+  final double attendancePercentage; // Formula baru: (totalHours / 160) * 100
 
   EmployeeAttendanceData({
     required this.employeeId,
@@ -67,6 +71,10 @@ class EmployeeAttendanceData {
     required this.late,
     required this.absent,
     required this.leave,
+    required this.sick,
+    required this.totalRegularHours,
+    required this.totalOvertimeHours,
+    required this.totalHours,
     required this.attendancePercentage,
   });
 }
@@ -89,14 +97,13 @@ Future<MonthlyAttendanceReport> generateMonthlyReport(
     }
   }
 
-  // Get all employees
+  // Get all employees (including all roles)
   print('📊 Report Generation Debug:');
-  print('   Querying employees with role=employee...');
+  print('   Querying all employees...');
   
   final employeesResponse = await Supabase.instance.client
       .from('employees')
-      .select('*')
-      .eq('role', 'employee');
+      .select('*'); // Ambil semua karyawan tanpa filter role
   
   print('   Date range: $firstDay to $lastDay');
   print('   Working days: $workingDays');
@@ -192,8 +199,8 @@ Future<MonthlyAttendanceReport> generateMonthlyReport(
     }
     
     final empName = empNameRaw as String;
-    // Use name as ID if username doesn't exist
-    final empId = (emp['username'] ?? emp['name'] ?? emp['id']?.toString() ?? '') as String;
+    // Use database ID as the primary ID
+    final empId = emp['id']?.toString() ?? '';
     final empRole = (emp['role'] as String?) ?? 'employee';
 
     print('   Processing employee: $empName (ID: $empId, Role: $empRole)');
@@ -248,25 +255,11 @@ Future<MonthlyAttendanceReport> generateMonthlyReport(
     final daysPresent = presentDays.length;
     final onTime = daysPresent - lateCount;
 
-    // Count leave days from attendance table (with cuti_type)
-    final empCuti = empAttendance.where((a) {
-      final typeValue = a['type'] as String?;
-      // Check if it's a cuti/leave record
-      return typeValue == 'cuti' || typeValue == 'izin' || typeValue == 'leave';
-    }).toList();
+    // Count sick and vacation days separately from leave_requests table
+    Set<String> sickDays = {};
+    Set<String> vacationDays = {};
     
-    // Count unique cuti days
-    Set<String> cutiDays = {};
-    for (var cuti in empCuti) {
-      final timestampStr = cuti['created_at'] as String;
-      final timestamp = DateTime.parse(timestampStr);
-      final dateKey = '${timestamp.year}-${timestamp.month}-${timestamp.day}';
-      cutiDays.add(dateKey);
-    }
-    
-    final leaveDays = cutiDays.length;
-
-    // Also check leave_requests table as fallback
+    // Check leave_requests table
     final empLeaves = leaveRequests.where((l) {
       final leaveEmpName = l['employee_name'] as String?;
       if (leaveEmpName == null) return false;
@@ -280,6 +273,7 @@ Future<MonthlyAttendanceReport> generateMonthlyReport(
     }).toList();
 
     for (var leave in empLeaves) {
+      final leaveType = leave['type'] as String?;
       final startDate = DateTime.parse(leave['start_date']);
       final endDate = leave['end_date'] != null
           ? DateTime.parse(leave['end_date'])
@@ -294,15 +288,53 @@ Future<MonthlyAttendanceReport> generateMonthlyReport(
             day.isAfter(firstDay.subtract(const Duration(days: 1))) &&
             day.isBefore(lastDay.add(const Duration(days: 1)))) {
           final dateKey = '${day.year}-${day.month}-${day.day}';
-          cutiDays.add(dateKey);
+          
+          // Pisahkan berdasarkan tipe
+          if (leaveType == 'sick') {
+            sickDays.add(dateKey);
+          } else if (leaveType == 'vacation') {
+            vacationDays.add(dateKey);
+          }
         }
       }
     }
     
-    final totalLeaveDays = cutiDays.length;
+    final totalSickDays = sickDays.length;
+    final totalVacationDays = vacationDays.length;
+    final totalLeaveDays = totalSickDays + totalVacationDays;
 
     final absent = workingDays - daysPresent - totalLeaveDays;
-    final percentage = workingDays > 0 ? (daysPresent / workingDays) * 100 : 0.0;
+
+    // Calculate work hours from attendance records (using calculated_hours column)
+    double totalRegularHours = 0.0;
+    double totalOvertimeHours = 0.0;
+
+    for (var att in empAttendance) {
+      // Only count check_out records yang sudah memiliki calculated_hours
+      final typeValue = att['type'] as String?;
+      if (typeValue == 'check_out' || typeValue == 'checkOut') {
+        final calculatedHours = att['calculated_hours'];
+        final isOvertime = att['is_overtime'] as bool? ?? false;
+
+        if (calculatedHours != null) {
+          final hours = (calculatedHours is int) 
+              ? calculatedHours.toDouble() 
+              : (calculatedHours as num).toDouble();
+          
+          if (isOvertime) {
+            totalOvertimeHours += hours;
+          } else {
+            totalRegularHours += hours;
+          }
+        }
+      }
+    }
+
+    final totalHours = totalRegularHours + totalOvertimeHours;
+    
+    // Formula baru: (total jam kerja / 160) × 100%
+    // Baseline 160 jam = 100%, bisa > 100% jika ada lembur
+    final percentage = (totalHours / 160.0) * 100.0;
 
     employeeDataList.add(EmployeeAttendanceData(
       employeeId: empId,
@@ -312,11 +344,16 @@ Future<MonthlyAttendanceReport> generateMonthlyReport(
       onTime: onTime,
       late: lateCount,
       absent: absent < 0 ? 0 : absent,
-      leave: totalLeaveDays,
+      leave: totalVacationDays, // Hanya vacation
+      sick: totalSickDays, // Hanya sick
+      totalRegularHours: totalRegularHours,
+      totalOvertimeHours: totalOvertimeHours,
+      totalHours: totalHours,
       attendancePercentage: percentage.toDouble(),
     ));
     
-    print('     - Result: Present=$daysPresent, Late=$lateCount, Leave=$totalLeaveDays, Absent=$absent, %=${percentage.toStringAsFixed(1)}%');
+    print('     - Result: Present=$daysPresent, Late=$lateCount, Vacation=$totalVacationDays, Sick=$totalSickDays, Absent=$absent');
+    print('     - Hours: Regular=${totalRegularHours.toStringAsFixed(2)}h, Overtime=${totalOvertimeHours.toStringAsFixed(2)}h, Total=${totalHours.toStringAsFixed(2)}h, %=${percentage.toStringAsFixed(1)}%');
 
     totalPresent += daysPresent;
     totalLate += lateCount;
@@ -349,7 +386,7 @@ Future<MonthlyAttendanceReport> generateMonthlyReport(
 
 // ==================== PDF EXPORT ====================
 
-Future<void> exportToPDF(MonthlyAttendanceReport report) async {
+Future<String?> exportToPDF(MonthlyAttendanceReport report) async {
   final pdf = pw.Document();
 
   pdf.addPage(
@@ -370,7 +407,7 @@ Future<void> exportToPDF(MonthlyAttendanceReport report) async {
             ),
             pw.SizedBox(height: 4),
             pw.Text(
-              'Periode: ${report.month} ${report.year} | Format: Cetak PDF Aplikasi Absensi Mobile',
+              'Periode: ${report.month} ${report.year} | Format: Cetak PDF Aplikasi Absen\'aja',
               style: const pw.TextStyle(fontSize: 10, color: PdfColors.grey700),
             ),
             pw.SizedBox(height: 16),
@@ -394,16 +431,19 @@ Future<void> exportToPDF(MonthlyAttendanceReport report) async {
         pw.Table(
           border: pw.TableBorder.all(color: PdfColors.grey400),
           columnWidths: {
-            0: const pw.FixedColumnWidth(60), // ID
+            0: const pw.FixedColumnWidth(50), // ID
             1: const pw.FlexColumnWidth(2), // Nama
-            2: const pw.FixedColumnWidth(80), // Role
-            3: const pw.FixedColumnWidth(60), // Total Hari
-            4: const pw.FixedColumnWidth(40), // Hadir
-            5: const pw.FixedColumnWidth(40), // Cuti
-            6: const pw.FixedColumnWidth(40), // Sakit
-            7: const pw.FixedColumnWidth(50), // Tidak Hadir
-            8: const pw.FixedColumnWidth(60), // Terlambat
-            9: const pw.FixedColumnWidth(70), // Persentase
+            2: const pw.FixedColumnWidth(65), // Role
+            3: const pw.FixedColumnWidth(45), // Total Hari
+            4: const pw.FixedColumnWidth(35), // Hadir
+            5: const pw.FixedColumnWidth(35), // Cuti
+            6: const pw.FixedColumnWidth(35), // Sakit
+            7: const pw.FixedColumnWidth(40), // Tidak Hadir
+            8: const pw.FixedColumnWidth(45), // Terlambat
+            9: const pw.FixedColumnWidth(50), // Jam Reguler
+            10: const pw.FixedColumnWidth(50), // Jam Lembur
+            11: const pw.FixedColumnWidth(50), // Total Jam
+            12: const pw.FixedColumnWidth(55), // Persentase
           },
           children: [
             // Header row
@@ -415,7 +455,7 @@ Future<void> exportToPDF(MonthlyAttendanceReport report) async {
                 _buildPDFTableCell('Nama Karyawan',
                     bold: true, centered: true, white: true),
                 _buildPDFTableCell('Role', bold: true, centered: true, white: true),
-                _buildPDFTableCell('Total Hari\nKerja',
+                _buildPDFTableCell('Total\nHari Kerja',
                     bold: true, centered: true, white: true),
                 _buildPDFTableCell('Hadir', bold: true, centered: true, white: true),
                 _buildPDFTableCell('Cuti', bold: true, centered: true, white: true),
@@ -424,7 +464,13 @@ Future<void> exportToPDF(MonthlyAttendanceReport report) async {
                     bold: true, centered: true, white: true),
                 _buildPDFTableCell('Terlambat\n(Kali)',
                     bold: true, centered: true, white: true),
-                _buildPDFTableCell('Persentase\nKehadiran',
+                _buildPDFTableCell('Jam\nReguler',
+                    bold: true, centered: true, white: true),
+                _buildPDFTableCell('Jam\nLembur',
+                    bold: true, centered: true, white: true),
+                _buildPDFTableCell('Total\nJam',
+                    bold: true, centered: true, white: true),
+                _buildPDFTableCell('Persentase\n(Target 160h)',
                     bold: true, centered: true, white: true),
               ],
             ),
@@ -440,9 +486,12 @@ Future<void> exportToPDF(MonthlyAttendanceReport report) async {
                       centered: true),
                   _buildPDFTableCell(data.totalPresent.toString(), centered: true),
                   _buildPDFTableCell(data.leave.toString(), centered: true),
-                  _buildPDFTableCell('--', centered: true),
+                  _buildPDFTableCell(data.sick.toString(), centered: true),
                   _buildPDFTableCell(data.absent.toString(), centered: true),
                   _buildPDFTableCell(data.late.toString(), centered: true),
+                  _buildPDFTableCell('${data.totalRegularHours.toStringAsFixed(1)}h', centered: true),
+                  _buildPDFTableCell('${data.totalOvertimeHours.toStringAsFixed(1)}h', centered: true),
+                  _buildPDFTableCell('${data.totalHours.toStringAsFixed(1)}h', centered: true),
                   _buildPDFTableCell(
                       '${data.attendancePercentage.toStringAsFixed(1)}%',
                       centered: true),
@@ -469,7 +518,12 @@ Future<void> exportToPDF(MonthlyAttendanceReport report) async {
                         .toString(),
                     bold: true,
                     centered: true),
-                _buildPDFTableCell('--', bold: true, centered: true),
+                _buildPDFTableCell(
+                    report.employeeData
+                        .fold<int>(0, (sum, e) => sum + e.sick)
+                        .toString(),
+                    bold: true,
+                    centered: true),
                 _buildPDFTableCell(
                     report.employeeData
                         .fold<int>(0, (sum, e) => sum + e.absent)
@@ -480,6 +534,18 @@ Future<void> exportToPDF(MonthlyAttendanceReport report) async {
                     report.employeeData
                         .fold<int>(0, (sum, e) => sum + e.late)
                         .toString(),
+                    bold: true,
+                    centered: true),
+                _buildPDFTableCell(
+                    '${report.employeeData.fold<double>(0, (sum, e) => sum + e.totalRegularHours).toStringAsFixed(1)}h',
+                    bold: true,
+                    centered: true),
+                _buildPDFTableCell(
+                    '${report.employeeData.fold<double>(0, (sum, e) => sum + e.totalOvertimeHours).toStringAsFixed(1)}h',
+                    bold: true,
+                    centered: true),
+                _buildPDFTableCell(
+                    '${report.employeeData.fold<double>(0, (sum, e) => sum + e.totalHours).toStringAsFixed(1)}h',
                     bold: true,
                     centered: true),
                 _buildPDFTableCell(
@@ -497,7 +563,7 @@ Future<void> exportToPDF(MonthlyAttendanceReport report) async {
   );
 
   // Save or print PDF
-  final pdfFilename = 'laporan_absensi_bulan_${report.month.toLowerCase()}_${report.year}.pdf';
+  final pdfFilename = 'laporan_absen_bulan_${report.month.toLowerCase()}_${report.year}.pdf';
   print('📄 PDF filename: $pdfFilename');
   
   if (kIsWeb) {
@@ -510,12 +576,64 @@ Future<void> exportToPDF(MonthlyAttendanceReport report) async {
       ..click();
     html.Url.revokeObjectUrl(url);
     print('📄 PDF downloaded: $pdfFilename');
+    return null;
   } else {
-    // For mobile/desktop platform
-    await Printing.layoutPdf(
-      onLayout: (format) async => pdf.save(),
-      name: pdfFilename,
-    );
+    // For mobile/desktop platform - simpan ke Downloads/Laporan Absen
+    try {
+      final bytes = await pdf.save();
+      
+      // Coba menggunakan folder Downloads terlebih dahulu
+      Directory? directory;
+      
+      if (Platform.isAndroid) {
+        // Untuk Android, gunakan /storage/emulated/0/Download/Laporan Absen
+        directory = Directory('/storage/emulated/0/Download/Laporan Absen');
+        
+        // Jika folder belum ada, buat folder
+        if (!await directory.exists()) {
+          await directory.create(recursive: true);
+          print('📁 Created folder: ${directory.path}');
+        }
+      } else if (Platform.isIOS) {
+        // Untuk iOS, gunakan Documents directory
+        final docDir = await getApplicationDocumentsDirectory();
+        directory = Directory('${docDir.path}/Laporan Absen');
+        
+        if (!await directory.exists()) {
+          await directory.create(recursive: true);
+          print('📁 Created folder: ${directory.path}');
+        }
+      } else {
+        // Fallback untuk platform lain
+        final docDir = await getApplicationDocumentsDirectory();
+        directory = Directory('${docDir.path}/Laporan Absen');
+        
+        if (!await directory.exists()) {
+          await directory.create(recursive: true);
+        }
+      }
+      
+      // Simpan file ke folder
+      final file = File('${directory.path}/$pdfFilename');
+      await file.writeAsBytes(bytes);
+      
+      print('✅ PDF saved to: ${file.path}');
+      print('📂 File location: ${file.path}');
+      
+      // Return path untuk ditampilkan ke user
+      return file.path;
+    } catch (e) {
+      print('❌ Error saving PDF: $e');
+      
+      // Fallback: simpan ke application documents directory
+      final bytes = await pdf.save();
+      final directory = await getApplicationDocumentsDirectory();
+      final file = File('${directory.path}/$pdfFilename');
+      await file.writeAsBytes(bytes);
+      
+      print('⚠️ PDF saved to fallback location: ${file.path}');
+      return file.path;
+    }
   }
 }
 
@@ -537,7 +655,7 @@ pw.Widget _buildPDFTableCell(String text,
 
 // ==================== EXCEL EXPORT ====================
 
-Future<void> exportToExcel(MonthlyAttendanceReport report) async {
+Future<String?> exportToExcel(MonthlyAttendanceReport report) async {
   final excel = Excel.createExcel();
   final sheet = excel['Laporan Kehadiran'];
 
@@ -604,7 +722,7 @@ Future<void> exportToExcel(MonthlyAttendanceReport report) async {
     rowIndex: currentRow,
   ));
   subtitleCell.value = TextCellValue(
-      'Periode: ${report.month} ${report.year} | Format: Ekspor Sistem Absensi Mobile');
+      'Periode: ${report.month} ${report.year} | Format: Ekspor Sistem Absen\'aja');
   subtitleCell.cellStyle = subtitleStyle;
   currentRow += 2; // Empty row
 
@@ -619,7 +737,10 @@ Future<void> exportToExcel(MonthlyAttendanceReport report) async {
     'Sakit',
     'Tidak Hadir',
     'Terlambat (Kali)',
-    'Persentase Kehadiran',
+    'Jam Reguler',
+    'Jam Lembur',
+    'Total Jam',
+    'Persentase (Target 160h)',
   ];
 
   for (var i = 0; i < headers.length; i++) {
@@ -641,9 +762,12 @@ Future<void> exportToExcel(MonthlyAttendanceReport report) async {
       report.statistics.totalWorkingDays.toString(),
       data.totalPresent.toString(),
       data.leave.toString(),
-      '0', // Sakit (not tracked separately yet)
+      data.sick.toString(),
       data.absent.toString(),
       data.late.toString(),
+      '${data.totalRegularHours.toStringAsFixed(1)} h',
+      '${data.totalOvertimeHours.toStringAsFixed(1)} h',
+      '${data.totalHours.toStringAsFixed(1)} h',
       '${data.attendancePercentage.toStringAsFixed(1)}%',
     ];
 
@@ -669,8 +793,12 @@ Future<void> exportToExcel(MonthlyAttendanceReport report) async {
   // Calculate totals
   final totalHadir = report.employeeData.fold<int>(0, (sum, e) => sum + e.totalPresent);
   final totalCuti = report.employeeData.fold<int>(0, (sum, e) => sum + e.leave);
+  final totalSakit = report.employeeData.fold<int>(0, (sum, e) => sum + e.sick);
   final totalAbsent = report.employeeData.fold<int>(0, (sum, e) => sum + e.absent);
   final totalLate = report.employeeData.fold<int>(0, (sum, e) => sum + e.late);
+  final totalRegularHours = report.employeeData.fold<double>(0, (sum, e) => sum + e.totalRegularHours);
+  final totalOvertimeHours = report.employeeData.fold<double>(0, (sum, e) => sum + e.totalOvertimeHours);
+  final totalHours = report.employeeData.fold<double>(0, (sum, e) => sum + e.totalHours);
   final avgPercentage = report.employeeData.isNotEmpty
       ? report.employeeData.fold<double>(0, (sum, e) => sum + e.attendancePercentage) /
           report.employeeData.length
@@ -704,7 +832,7 @@ Future<void> exportToExcel(MonthlyAttendanceReport report) async {
       totalStyle;
 
   sheet.cell(CellIndex.indexByColumnRow(columnIndex: 6, rowIndex: currentRow)).value =
-      TextCellValue('--');
+      TextCellValue(totalSakit.toString());
   sheet.cell(CellIndex.indexByColumnRow(columnIndex: 6, rowIndex: currentRow)).cellStyle =
       totalStyle;
 
@@ -719,8 +847,23 @@ Future<void> exportToExcel(MonthlyAttendanceReport report) async {
       totalStyle;
 
   sheet.cell(CellIndex.indexByColumnRow(columnIndex: 9, rowIndex: currentRow)).value =
-      TextCellValue('${avgPercentage.toStringAsFixed(1)}%');
+      TextCellValue('${totalRegularHours.toStringAsFixed(1)} h');
   sheet.cell(CellIndex.indexByColumnRow(columnIndex: 9, rowIndex: currentRow)).cellStyle =
+      totalStyle;
+
+  sheet.cell(CellIndex.indexByColumnRow(columnIndex: 10, rowIndex: currentRow)).value =
+      TextCellValue('${totalOvertimeHours.toStringAsFixed(1)} h');
+  sheet.cell(CellIndex.indexByColumnRow(columnIndex: 10, rowIndex: currentRow)).cellStyle =
+      totalStyle;
+
+  sheet.cell(CellIndex.indexByColumnRow(columnIndex: 11, rowIndex: currentRow)).value =
+      TextCellValue('${totalHours.toStringAsFixed(1)} h');
+  sheet.cell(CellIndex.indexByColumnRow(columnIndex: 11, rowIndex: currentRow)).cellStyle =
+      totalStyle;
+
+  sheet.cell(CellIndex.indexByColumnRow(columnIndex: 12, rowIndex: currentRow)).value =
+      TextCellValue('${avgPercentage.toStringAsFixed(1)}%');
+  sheet.cell(CellIndex.indexByColumnRow(columnIndex: 12, rowIndex: currentRow)).cellStyle =
       totalStyle;
 
   // Column widths
@@ -733,13 +876,17 @@ Future<void> exportToExcel(MonthlyAttendanceReport report) async {
   sheet.setColumnWidth(6, 10); // Sakit
   sheet.setColumnWidth(7, 12); // Tidak Hadir
   sheet.setColumnWidth(8, 16); // Terlambat
-  sheet.setColumnWidth(9, 20); // Persentase
+  sheet.setColumnWidth(9, 12); // Jam Reguler
+  sheet.setColumnWidth(10, 12); // Jam Lembur
+  sheet.setColumnWidth(11, 12); // Total Jam
+  sheet.setColumnWidth(12, 22); // Persentase
 
   // Save file
-  final filename = 'laporan_absensi_bulan_${report.month.toLowerCase()}_${report.year}.xlsx';
+  final filename = 'laporan_absen_bulan_${report.month.toLowerCase()}_${report.year}.xlsx';
   print('📊 Excel filename: $filename');
   
-  final bytes = excel.save();
+  // Encode Excel to bytes manually (jangan gunakan excel.save() karena akan auto-download file default)
+  final bytes = excel.encode();
 
   if (kIsWeb) {
     // For web platform
@@ -750,13 +897,62 @@ Future<void> exportToExcel(MonthlyAttendanceReport report) async {
       ..setAttribute('download', filename)
       ..click();
     html.Url.revokeObjectUrl(url);
+    
+    print('✅ Excel downloaded: $filename');
+    return null;
   } else {
-    // For mobile/desktop platform
-    final directory = await getApplicationDocumentsDirectory();
-    final file = File('${directory.path}/$filename');
-    await file.writeAsBytes(bytes!);
-
-    // File saved successfully
-    print('File saved to: ${file.path}');
+    // For mobile/desktop platform - simpan ke Downloads/Laporan Absen
+    try {
+      // Coba menggunakan folder Downloads terlebih dahulu
+      Directory? directory;
+      
+      if (Platform.isAndroid) {
+        // Untuk Android, gunakan /storage/emulated/0/Download/Laporan Absen
+        directory = Directory('/storage/emulated/0/Download/Laporan Absen');
+        
+        // Jika folder belum ada, buat folder
+        if (!await directory.exists()) {
+          await directory.create(recursive: true);
+          print('📁 Created folder: ${directory.path}');
+        }
+      } else if (Platform.isIOS) {
+        // Untuk iOS, gunakan Documents directory
+        final docDir = await getApplicationDocumentsDirectory();
+        directory = Directory('${docDir.path}/Laporan Absen');
+        
+        if (!await directory.exists()) {
+          await directory.create(recursive: true);
+          print('📁 Created folder: ${directory.path}');
+        }
+      } else {
+        // Fallback untuk platform lain
+        final docDir = await getApplicationDocumentsDirectory();
+        directory = Directory('${docDir.path}/Laporan Absen');
+        
+        if (!await directory.exists()) {
+          await directory.create(recursive: true);
+        }
+      }
+      
+      // Simpan file ke folder
+      final file = File('${directory.path}/$filename');
+      await file.writeAsBytes(bytes!);
+      
+      print('✅ Excel saved to: ${file.path}');
+      print('📂 File location: ${file.path}');
+      
+      // Return path untuk ditampilkan ke user
+      return file.path;
+    } catch (e) {
+      print('❌ Error saving Excel: $e');
+      
+      // Fallback: simpan ke application documents directory
+      final directory = await getApplicationDocumentsDirectory();
+      final file = File('${directory.path}/$filename');
+      await file.writeAsBytes(bytes!);
+      
+      print('⚠️ Excel saved to fallback location: ${file.path}');
+      return file.path;
+    }
   }
 }
